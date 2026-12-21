@@ -123,7 +123,10 @@ tolerations:
     value: airflow
     effect: NoSchedule
 
+# Each component's log groomer cleans the shared airflow-logs volume, so they need the same retention
 scheduler:
+  logGroomerSidecar:
+    retentionDays: 30
   resources:
     requests:
       cpu: "500m"
@@ -152,6 +155,10 @@ scheduler:
     - name: pv
       persistentVolumeClaim:
         claimName: efs-pv-claim
+
+triggerer:
+  logGroomerSidecar:
+    retentionDays: 30
 
 secret:
   - envName: AIRFLOW_CONN_SMTP_DEFAULT
