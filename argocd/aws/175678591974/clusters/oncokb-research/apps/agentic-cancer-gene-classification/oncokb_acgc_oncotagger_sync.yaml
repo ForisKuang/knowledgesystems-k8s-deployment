@@ -1,0 +1,126 @@
+# Daily OncoTagger sync for ACGC: if the Databricks volume has an OncoTagger
+# export newer than the live one, download it and swap it into the
+# gene_assessments table that the ACGC deployment reads. Otherwise do nothing.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: acgc-oncotagger-sync
+  labels:
+    app: acgc-oncotagger-sync
+spec:
+  # Do not unsuspend until both are true:
+  # - the Databricks service principal, its IP allow-list entry and the
+  #   acgc-oncotagger-databricks Secret exist;
+  # - the released app image includes the export sanity guard (v0.4.15 does not).
+  suspend: true
+  # Clear of 00/06/12/18 UTC, when acgc-aws-creds-manager-cronjob restarts the
+  # app. Even a start delayed by startingDeadlineSeconds ends before 12:00.
+  schedule: "23 8 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: acgc-oncotagger-sync
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          # Must not carry the deployment's `run` label: the ACGC Service would
+          # send traffic to this pod.
+          labels:
+            app: acgc-oncotagger-sync
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: oncotagger-sync
+              # Keep identical to the image in oncokb_acgc.yaml. If that one is
+              # pinned for a rollback, pin this one too or suspend the job.
+              image: oncokb/agentic-cancer-gene-classification:latest
+              imagePullPolicy: Always
+              command: ["python", "-m", "src.pipeline.oncotagger_sync"]
+              env:
+                - name: ONCOTAGGER_SYNC_ENABLED
+                  value: "true"
+                - name: ONCOTAGGER_EXPORT_DIR
+                  value: "/Volumes/cdsi_prod/oncotagger/files/runs/exports"
+                - name: ONCOTAGGER_SPOOL_DIR
+                  value: "/scratch"
+                - name: DATABRICKS_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: acgc-oncotagger-databricks
+                      key: DATABRICKS_HOST
+                - name: DATABRICKS_CLIENT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: acgc-oncotagger-databricks
+                      key: DATABRICKS_CLIENT_ID
+                - name: DATABRICKS_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: acgc-oncotagger-databricks
+                      key: DATABRICKS_CLIENT_SECRET
+                # Same MySQL settings as the deployment. TLS depends on sslMode in
+                # DB_CONNECTION_STRING; see the DB_URL comment in oncokb_acgc.yaml.
+                - name: DB_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: acgc
+                      key: DB_CONNECTION_STRING
+                - name: DB_USERNAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: oncokb-db-public-rds-2-admin
+                      key: DB_USERNAME
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: oncokb-db-public-rds-2-admin
+                      key: DB_PASSWORD
+                - name: MYSQL_DATABASE
+                  value: "acgc"
+                - name: DD_TRACE_ENABLED
+                  value: "false"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 384Mi
+                  ephemeral-storage: 1Gi
+                limits:
+                  memory: 768Mi
+                  ephemeral-storage: 3Gi
+              volumeMounts:
+                - name: scratch
+                  mountPath: /scratch
+          volumes:
+            # Holds the compressed export (about 400 MB) while it is converted.
+            - name: scratch
+              emptyDir:
+                sizeLimit: 2Gi
+          # Not the agcg pool: its single node runs the app, and a memory or disk
+          # spike there could evict it.
+          nodeSelector:
+            workload: cronjob
+          tolerations:
+            - key: workload
+              operator: Equal
+              value: cronjob
+              effect: NoSchedule
