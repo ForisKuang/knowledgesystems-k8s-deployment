@@ -105,7 +105,7 @@ spec:
                   memory: 384Mi
                   ephemeral-storage: 1Gi
                 limits:
-                  memory: 768Mi
+                  memory: 448Mi
                   ephemeral-storage: 3Gi
               volumeMounts:
                 - name: scratch
