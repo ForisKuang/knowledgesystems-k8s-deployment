@@ -93,6 +93,17 @@ spec:
               value: "2592000"
             - name: PMID_DISTILLATION_ENABLED
               value: "false"
+            # Assessment mode: use OncoTagger's gene assessments, read from the
+            # gene_assessments table in MYSQL_DATABASE. Needs image v0.4.15 or later:
+            # v0.4.14 loads the whole table and can exceed the memory limit, so turn
+            # this off before rolling back. OncoTagger records have blinding 'unknown';
+            # accepting them is a deliberate trust decision.
+            - name: ASSESSMENT_MODE_ENABLED
+              value: "true"
+            - name: ASSESSMENT_MODE_SOURCE
+              value: "mysql"
+            - name: ASSESSMENT_MODE_ALLOW_UNKNOWN_BLINDING_PRODUCERS
+              value: "oncotagger"
             # Expression-context module (oncokb/agentic-cancer-gene-classification#167):
             # gene -> TCGA cancer types with significantly elevated expression, gated by
             # literature. Loads stats bundles from public GitHub releases of the ACGC repo
