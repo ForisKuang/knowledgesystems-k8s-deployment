@@ -1,4 +1,4 @@
-# Daily OncoTagger sync for ACGC: if the Databricks volume has an OncoTagger
+# Daily OncoTagger sync for ACGC: if GitHub Releases has an OncoTagger
 # export newer than the live one, download it and swap it into the
 # gene_assessments table that the ACGC deployment reads. Otherwise do nothing.
 apiVersion: batch/v1
@@ -8,10 +8,13 @@ metadata:
   labels:
     app: acgc-oncotagger-sync
 spec:
-  # Do not unsuspend until both are true:
-  # - the Databricks service principal, its IP allow-list entry and the
-  #   acgc-oncotagger-databricks Secret exist;
-  # - the released app image includes the export sanity guard (v0.4.15 does not).
+  # Keep suspended until the read-only GitHub App is installed on OncoTagger,
+  # the Secret exists and the released image supports GitHub Releases sync.
+  # In the target namespace, from a secure directory containing the raw files:
+  # kubectl create secret generic acgc-oncotagger-github \
+  #   --from-file=ONCOTAGGER_GITHUB_APP_ID=app-id \
+  #   --from-file=ONCOTAGGER_GITHUB_INSTALLATION_ID=installation-id \
+  #   --from-file=ONCOTAGGER_GITHUB_PRIVATE_KEY=app.pem
   suspend: true
   # Clear of 00/06/12/18 UTC, when acgc-aws-creds-manager-cronjob restarts the
   # app. Even a start delayed by startingDeadlineSeconds ends before 12:00.
@@ -54,25 +57,27 @@ spec:
               env:
                 - name: ONCOTAGGER_SYNC_ENABLED
                   value: "true"
-                - name: ONCOTAGGER_EXPORT_DIR
-                  value: "/Volumes/cdsi_prod/oncotagger/files/runs/exports"
+                - name: ONCOTAGGER_SYNC_SOURCE
+                  value: "github"
+                - name: ONCOTAGGER_GITHUB_REPO
+                  value: "tommyfuu/OncoTagger"
                 - name: ONCOTAGGER_SPOOL_DIR
                   value: "/scratch"
-                - name: DATABRICKS_HOST
+                - name: ONCOTAGGER_GITHUB_APP_ID
                   valueFrom:
                     secretKeyRef:
-                      name: acgc-oncotagger-databricks
-                      key: DATABRICKS_HOST
-                - name: DATABRICKS_CLIENT_ID
+                      name: acgc-oncotagger-github
+                      key: ONCOTAGGER_GITHUB_APP_ID
+                - name: ONCOTAGGER_GITHUB_INSTALLATION_ID
                   valueFrom:
                     secretKeyRef:
-                      name: acgc-oncotagger-databricks
-                      key: DATABRICKS_CLIENT_ID
-                - name: DATABRICKS_CLIENT_SECRET
+                      name: acgc-oncotagger-github
+                      key: ONCOTAGGER_GITHUB_INSTALLATION_ID
+                - name: ONCOTAGGER_GITHUB_PRIVATE_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: acgc-oncotagger-databricks
-                      key: DATABRICKS_CLIENT_SECRET
+                      name: acgc-oncotagger-github
+                      key: ONCOTAGGER_GITHUB_PRIVATE_KEY
                 # Same MySQL settings as the deployment. TLS depends on sslMode in
                 # DB_CONNECTION_STRING; see the DB_URL comment in oncokb_acgc.yaml.
                 - name: DB_URL
